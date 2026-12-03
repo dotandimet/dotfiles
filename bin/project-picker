@@ -4,14 +4,16 @@ set -euo pipefail
 
 PROJECTS="${PROJECTS:-$HOME/Projects}"
 
-# Shared project launcher for herdr, herdr-app and tmux
-# Override detection with PROJECT_PICKER_BACKEND=herdr, herdr-app, or tmux.
+# Shared project launcher for herdr, herdr-app, Rex and tmux.
+# Override detection with PROJECT_PICKER_BACKEND=herdr, herdr-app, rex, or tmux.
 PROJECT_PICKER_BACKEND="${PROJECT_PICKER_BACKEND:-auto}"
 if [[ "$PROJECT_PICKER_BACKEND" == auto ]]; then
   if [[ "${HERDR_ENV:-}" == 1 ]]; then
     PROJECT_PICKER_BACKEND=herdr
   elif [[ -n "${HC_TERMINAL_ID:-}" ]]; then
     PROJECT_PICKER_BACKEND=herdr-app
+  elif [[ -n "${REX_BLOCK:-}" ]]; then
+    PROJECT_PICKER_BACKEND=rex
   else
     PROJECT_PICKER_BACKEND=tmux
   fi
@@ -125,6 +127,17 @@ create_project_workspace() {
   printf '%s\n' "$pi_tab_id"
 }
 
+# Leave pi active while adding the other two tabs in the background.
+create_rex_session() {
+  local project="$1" session session_id
+  local dir="$PROJECTS/$project"
+  session=$(rex new "$project" -c "$dir" --window pi --json -- pi --continue) || return
+  session_id=$(printf '%s' "$session" | jq -er '.session_id | strings | select(length > 0)') || return
+  rex window new nvim -s "$session_id" -c "$dir" --focus=false -- nvim >/dev/null || return
+  rex window new bash -s "$session_id" -c "$dir" --focus=false -- bash >/dev/null || return
+  printf '%s\n' "$session_id"
+}
+
 open_projects() {
   local projects="$1"
   local project pi_tab_id args first_pi_tab_id=""
@@ -133,6 +146,8 @@ open_projects() {
   while IFS= read -r project; do
     if [[ "$PROJECT_PICKER_BACKEND" == tmux ]]; then
       pi_tab_id=$(create_tmux_session "$project") || return
+    elif [[ "$PROJECT_PICKER_BACKEND" == rex ]]; then
+      pi_tab_id=$(create_rex_session "$project") || return
     else
       pi_tab_id=$(create_project_workspace "$project") || return
     fi
@@ -147,6 +162,8 @@ open_projects() {
     else
       tmux attach-session -t "$first_pi_tab_id"
     fi
+  elif [[ "$PROJECT_PICKER_BACKEND" == rex ]]; then
+    rex 'do' session.select "session_id=$first_pi_tab_id"
   elif [[ "$PROJECT_PICKER_BACKEND" == herdr-app ]]; then
     args=$(jq -cn --arg id "$first_pi_tab_id" '{id: $id}') || return
     herdr-app 'do' tab.select "$args"
@@ -158,9 +175,9 @@ open_projects() {
 main() {
   local projects
   case "$PROJECT_PICKER_BACKEND" in
-  herdr | herdr-app | tmux) ;;
+  herdr | herdr-app | rex | tmux) ;;
   *)
-    printf 'Error: PROJECT_PICKER_BACKEND must be auto, herdr, herdr-app, or tmux\n' >&2
+    printf 'Error: PROJECT_PICKER_BACKEND must be auto, herdr, herdr-app, rex, or tmux\n' >&2
     return 1
     ;;
   esac

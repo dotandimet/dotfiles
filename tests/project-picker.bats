@@ -14,7 +14,7 @@ setup() {
   export FD_STATUS=0
   export HERDR_STATUS=0
   export PROJECT_PICKER_BACKEND=auto
-  unset TMUX HC_TERMINAL_ID HERDR_APP_RESPONSE HERDR_APP_FAIL_COMMAND
+  unset TMUX HC_TERMINAL_ID REX_BLOCK REX_FAIL_COMMAND REX_RESPONSE HERDR_APP_RESPONSE HERDR_APP_FAIL_COMMAND
   export HERDR_ENV=1
   mkdir -p "$TEST_DIR/bin" "$PROJECTS/existing" "$PROJECTS/second"
   : >"$CALLS"
@@ -63,6 +63,16 @@ if [[ "$1" == has-session ]]; then
   exit "${TMUX_HAS_SESSION_STATUS:-1}"
 fi
 exit "${TMUX_STATUS:-0}"
+EOF
+
+  cat >"$TEST_DIR/bin/rex" <<'EOF'
+#!/usr/bin/env bash
+jq -cn --args '$ARGS.positional' -- "$@" >> "$CALLS"
+[[ "${REX_FAIL_COMMAND:-}" != "$1" ]] || exit 4
+if [[ "$1" == new ]]; then
+  count=$(jq -s 'map(select(.[0] == "new")) | length' "$CALLS")
+  printf '%s\n' "${REX_RESPONSE:-{\"session_id\":\"session-$count\"}}"
+fi
 EOF
 
   unset TMUX_HAS_SESSION_STATUS TMUX_STATUS
@@ -280,6 +290,62 @@ _open_projects_with_distinct_tabs() {
   run "$SCRIPT"
   [ "$status" -eq 2 ]
   assert_no_changes
+}
+
+# --- Rex backend ---
+
+@test "Rex auto detection creates three tabs and selects the first project" {
+  unset HERDR_ENV
+  export REX_BLOCK=block:test PICKER_OUTPUT=$'\nexisting\nsecond\n'
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  jq -se --arg dir "$PROJECTS/existing" '. == [
+    ["new", "existing", "-c", $dir, "--window", "pi", "--json", "--", "pi", "--continue"],
+    ["window", "new", "nvim", "-s", "session-1", "-c", $dir, "--focus=false", "--", "nvim"],
+    ["window", "new", "bash", "-s", "session-1", "-c", $dir, "--focus=false", "--", "bash"],
+    ["new", "second", "-c", ($dir | sub("existing$"; "second")), "--window", "pi", "--json", "--", "pi", "--continue"],
+    ["window", "new", "nvim", "-s", "session-2", "-c", ($dir | sub("existing$"; "second")), "--focus=false", "--", "nvim"],
+    ["window", "new", "bash", "-s", "session-2", "-c", ($dir | sub("existing$"; "second")), "--focus=false", "--", "bash"],
+    ["do", "session.select", "session_id=session-1"]
+  ]' "$CALLS" >/dev/null
+}
+
+@test "Rex failures stop setup without switching sessions" {
+  export PROJECT_PICKER_BACKEND=rex PICKER_OUTPUT=$'\nexisting\nsecond\n'
+  local command
+  for command in new window; do
+    : >"$CALLS"
+    export REX_FAIL_COMMAND="$command"
+    run "$SCRIPT"
+    [ "$status" -eq 4 ]
+    jq -se 'all(.[]; .[0] != "do")' "$CALLS" >/dev/null
+  done
+}
+
+@test "Rex rejects missing session IDs" {
+  export PROJECT_PICKER_BACKEND=rex REX_RESPONSE='{}' PICKER_OUTPUT=$'\nexisting\n'
+  run "$SCRIPT"
+  [ "$status" -ne 0 ]
+  jq -se 'length == 1' "$CALLS" >/dev/null
+}
+
+@test "Rex cancellation does not create sessions" {
+  export PROJECT_PICKER_BACKEND=rex PICKER_STATUS=130
+  run "$SCRIPT"
+  [ "$status" -eq 130 ]
+  assert_no_changes
+}
+
+@test "nested Herdr takes precedence over Rex and explicit overrides still work" {
+  export REX_BLOCK=block:test PICKER_OUTPUT=$'\nexisting\n'
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  assert_projects existing
+  : >"$CALLS"
+  export PROJECT_PICKER_BACKEND=rex
+  run "$SCRIPT"
+  [ "$status" -eq 0 ]
+  jq -se '.[0][0] == "new"' "$CALLS" >/dev/null
 }
 
 # --- desktop app / core backend ---
