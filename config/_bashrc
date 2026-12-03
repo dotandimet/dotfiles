@@ -126,6 +126,8 @@ if command -v mise >/dev/null 2>&1; then
     function flyoff() {
       enable -d flyline
     }
+    # don't load flyline in non-interactive shells
+    if [[ $- != *i* ]]; then return; fi
     fly
   fi
 fi
