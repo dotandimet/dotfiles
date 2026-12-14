@@ -14,19 +14,10 @@
   "quietStartup": false,
   "enableSkillCommands": true,
   "theme": "system",
-  "enabledModels": [
-    "anthropic/claude-fable-5-1",
-    "openrouter/moonshotai/kimi-k3",
-    "openrouter/z-ai/glm-5.3-flash",
-    "openrouter/google/gemini-3.8-flash",
-    "anthropic/claude-opus-5-5",
-    "openrouter/deepseek/deepseek-v4.1-flash",
-    "openai-codex/gpt-6-astra",
-    "openai-codex/gpt-6-luna",
-    "openai-codex/gpt-6.1-sol"
-  ],
+  "enabledModels": [],
   "tuiMode": "fullscreen",
   "terminal": {
     "showTerminalProgress": true
-  }
+  },
+  "radiusIntroShown": true
 }
